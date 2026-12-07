@@ -406,7 +406,50 @@ impl<'c> OverlayManager<'c> {
         })
     }
 
+    /// 入力方式を設定する。レーザーでの操作を受け取るには Mouse にする。
+    pub fn set_input_method(
+        &mut self,
+        overlay: OverlayHandle,
+        method: sys::VROverlayInputMethod,
+    ) -> Result<(), EVROverlayError> {
+        let err = unsafe { self.inner.as_mut().SetOverlayInputMethod(overlay.0, method) };
+        EVROverlayError::new(err)
+    }
 
+    /// マウス座標の単位を決める。(板の画像サイズを渡すと、ピクセル単位で届く)
+    pub fn set_mouse_scale(
+        &mut self,
+        overlay: OverlayHandle,
+        width: f32,
+        height: f32,
+    ) -> Result<(), EVROverlayError> {
+        let scale = sys::HmdVector2_t { v: [width, height] };
+        let err = unsafe { self.inner.as_mut().SetOverlayMouseScale(overlay.0, &scale) };
+        EVROverlayError::new(err)
+    }
+
+    /// この板に届いたイベント(ポインターの移動・クリックなど)を1つ取り出す。
+    pub fn poll_next_overlay_event(&mut self, overlay: OverlayHandle) -> Option<OverlayEvent> {
+        let mut event = std::mem::MaybeUninit::<sys::VREvent_t>::uninit();
+        let res = unsafe {
+            self.inner.as_mut().PollNextOverlayEvent(
+                overlay.0,
+                event.as_mut_ptr(),
+                EVENT_SIZE as u32,
+            )
+        };
+        if !res {
+            return None;
+        }
+        let event = unsafe { event.assume_init() };
+        let bytes = unsafe {
+            std::slice::from_raw_parts(&event as *const sys::VREvent_t as *const u8, EVENT_SIZE)
+        };
+        let mut raw = [0u8; EVENT_SIZE];
+        raw.copy_from_slice(bytes);
+        let event_type = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+        Some(OverlayEvent { event_type, raw })
+    }
 
     pub fn set_texture_bounds(
         &mut self,
@@ -435,3 +478,19 @@ unsafe impl Sync for OverlayManager<'_> {}
 
 #[derive(From, Debug, PartialEq, Eq, Clone, Copy)]
 pub struct OverlayHandle(pub sys::VROverlayHandle_t);
+const EVENT_SIZE: usize = std::mem::size_of::<sys::VREvent_t>();
+
+/// オーバーレイに届いたイベント。座標などは raw(生のバイト列)に入っている。
+#[derive(Clone)]
+pub struct OverlayEvent {
+    pub event_type: u32,
+    pub raw: [u8; EVENT_SIZE],
+}
+
+impl OverlayEvent {
+    /// raw の offset バイト目から f32 を読む。
+    pub fn f32_at(&self, offset: usize) -> Option<f32> {
+        let b = self.raw.get(offset..offset + 4)?;
+        Some(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+}
