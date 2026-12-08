@@ -277,6 +277,25 @@ impl<'c> OverlayManager<'c> {
         EVROverlayError::new(err)
     }
 
+    /// Direct3D 11 のテクスチャ(ID3D11Texture2D のポインタ)を板に設定する。
+    pub fn set_image_dx11(
+        &mut self,
+        overlay: OverlayHandle,
+        texture: *mut std::ffi::c_void,
+    ) -> Result<(), EVROverlayError> {
+        let err = unsafe {
+            self.inner.as_mut().SetOverlayTexture(
+                overlay.0,
+                &sys::Texture_t {
+                    handle: texture as *mut _,
+                    eType: sys::ETextureType::TextureType_DirectX,
+                    eColorSpace: sys::EColorSpace::ColorSpace_Auto,
+                },
+            )
+        };
+        EVROverlayError::new(err)
+    }
+
     pub fn set_raw_data(
         &mut self,
         overlay: OverlayHandle,
